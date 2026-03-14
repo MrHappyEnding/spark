@@ -6916,6 +6916,12 @@
     ],
     "sqlState" : "4274K"
   },
+  "UNEXPECTED_OPERATOR_IN_CORRELATED_SUBQUERY" : {
+    "message" : [
+      "Unexpected operator <op> in correlated subquery<pos>."
+    ],
+    "sqlState" : "0A000"
+  },
   "UNEXPECTED_SERIALIZER_FOR_CLASS" : {
     "message" : [
       "The class <className> has an unexpected expression serializer. Expects \"STRUCT\" or \"IF\" which returns \"STRUCT\" but found <expr>."
@@ -9279,11 +9285,6 @@
   "_LEGACY_ERROR_TEMP_2026" : {
     "message" : [
       "Failed to convert value <value> (class of <cls>) with the type of <dataType> to JSON."
-    ]
-  },
-  "_LEGACY_ERROR_TEMP_2027" : {
-    "message" : [
-      "Unexpected operator <op> in correlated subquery<pos>."
     ]
   },
   "_LEGACY_ERROR_TEMP_2028" : {
