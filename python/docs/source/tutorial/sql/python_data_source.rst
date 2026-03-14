@@ -219,9 +219,12 @@ Create a fake data source writer that processes each partition of data, counts t
 Implement a Streaming Reader
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-This is a dummy streaming data reader that generates 2 rows in every microbatch. The streamReader instance has an integer offset that increases by 2 in every microbatch.
+This is a dummy streaming data reader that generates 2 rows in every microbatch. The
+streamReader instance has an integer offset that increases by 2 in every microbatch.
 
 .. code-block:: python
+
+    from pyspark.sql.streaming.datasource import ReadAllAvailable, ReadLimit, ReadMaxRows
 
     class RangePartition(InputPartition):
         def __init__(self, start: int, end: int):
@@ -238,11 +241,28 @@ This is a dummy streaming data reader that generates 2 rows in every microbatch.
             """
             return {"offset": 0}
 
-        def latestOffset(self) -> dict:
+        def latestOffset(self, start: dict, limit: ReadLimit) -> dict:
             """
-            Return the current latest offset that the next microbatch will read to.
+            Return the latest offset for the next microbatch.
             """
-            self.current += 2
+            increment = 2
+            if isinstance(limit, ReadAllAvailable):
+                increment = 2
+            elif isinstance(limit, ReadMaxRows):
+                increment = max(0, min(2, limit.max_rows))
+            self.current = max(self.current, start["offset"]) + increment
+            return {"offset": self.current}
+
+        def getDefaultReadLimit(self) -> ReadLimit:
+            """
+            Optional. Return the default read limit used by this source.
+            """
+            return ReadMaxRows(2)
+
+        def reportLatestOffset(self) -> dict:
+            """
+            Optional. Return the latest available offset without consuming data.
+            """
             return {"offset": self.current}
 
         def partitions(self, start: dict, end: dict) -> list[InputPartition]:
@@ -268,6 +288,44 @@ This is a dummy streaming data reader that generates 2 rows in every microbatch.
             start, end = partition.start, partition.end
             for i in range(start, end):
                 yield (i, str(i))
+
+The method signature ``latestOffset(self, start, limit)`` was introduced in Spark 4.2
+to support admission control. Existing sources that still implement
+``latestOffset(self)`` continue to work, but new sources should use the new signature.
+
+Trigger.AvailableNow for Custom Streaming Data Sources
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+To support ``Trigger.AvailableNow``, implement
+``SupportsTriggerAvailableNow`` and capture a target offset in
+``prepareForTriggerAvailableNow``.
+
+.. code-block:: python
+
+    from pyspark.sql.streaming.datasource import ReadLimit, SupportsTriggerAvailableNow
+
+    class AvailableNowStreamReader(FakeStreamReader, SupportsTriggerAvailableNow):
+        def prepareForTriggerAvailableNow(self) -> None:
+            # Capture a snapshot boundary. Newer data must not be included.
+            self.target_offset = self.current + 10
+
+        def latestOffset(self, start: dict, limit: ReadLimit) -> dict:
+            latest = super().latestOffset(start, limit)["offset"]
+            if hasattr(self, "target_offset"):
+                latest = min(latest, self.target_offset)
+            return {"offset": latest}
+
+Use ``Trigger.AvailableNow`` in the query:
+
+.. code-block:: python
+
+    query = (
+        spark.readStream.format("fake").load()
+        .writeStream.trigger(availableNow=True)
+        .format("console")
+        .start()
+    )
+    query.awaitTermination()
 
 Alternative: Implement a Simple Streaming Reader
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
